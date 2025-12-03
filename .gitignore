@@ -1,0 +1,21 @@
+*.db
+!.gitkeep
+*.csv
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.DS_Store
+.vscode/
+.idea/
+
+# OpenSpec files (optional - uncomment to exclude)
+# openspec/
+# .github/prompts/
+# AGENTS.md

@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>台灣溫度分布 - 中央氣象署</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+      #map {
+        height: 600px;
+        border-radius: 0.5rem;
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+      }
+      .temp-marker {
+        background: white;
+        border: 2px solid #0066cc;
+        border-radius: 50%;
+        width: 60px;
+        height: 60px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        font-weight: bold;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+        cursor: pointer;
+        transition: all 0.3s ease;
+      }
+      .temp-marker:hover {
+        transform: scale(1.1);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+      }
+      .temp-high {
+        color: #ff6b6b;
+        font-size: 1.1rem;
+      }
+      .temp-low {
+        color: #4ecdc4;
+        font-size: 0.9rem;
+      }
+      .marker-hot {
+        border-color: #ff6b6b;
+        background: #ffe5e5;
+      }
+      .marker-warm {
+        border-color: #ffa500;
+        background: #fff4e5;
+      }
+      .marker-cool {
+        border-color: #4ecdc4;
+        background: #e5f9f7;
+      }
+    </style>
+  </head>
+  <body class="bg-gray-50">
+    <!-- Header -->
+    <header
+      class="bg-gradient-to-r from-blue-600 to-blue-800 text-white shadow-lg"
+    >
+      <div class="container mx-auto px-4 py-6">
+        <h1 class="text-3xl font-bold">🌡️ 台灣溫度分布</h1>
+        <p class="text-blue-100 mt-2">中央氣象署 - 一週農業氣象預報</p>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="container mx-auto px-4 py-8">
+      <!-- Controls -->
+      <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2"
+              >📅 選擇日期</label
+            >
+            <select
+              id="dateSelect"
+              class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            >
+              <option value="">載入中...</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2"
+              >🗺️ 選擇地區</label
+            >
+            <select
+              id="regionSelect"
+              class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            >
+              <option value="">所有地區</option>
+            </select>
+          </div>
+          <div class="flex items-end">
+            <button
+              id="refreshBtn"
+              class="w-full px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition duration-200 font-medium"
+            >
+              🔄 重新整理資料
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Map and Chart Container -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Map -->
+        <div class="bg-white rounded-lg shadow-md p-6">
+          <h2 class="text-xl font-bold text-gray-800 mb-4">🗺️ 互動式地圖</h2>
+          <p class="text-sm text-gray-600 mb-4">點擊地圖標記查看詳細資訊</p>
+          <div id="map"></div>
+        </div>
+
+        <!-- Temperature Chart -->
+        <div class="bg-white rounded-lg shadow-md p-6">
+          <h2 class="text-xl font-bold text-gray-800 mb-4">📈 溫度趨勢圖</h2>
+          <div id="chartContainer">
+            <canvas id="tempChart"></canvas>
+          </div>
+          <p id="chartInfo" class="text-sm text-gray-500 mt-4 text-center">
+            點擊地圖標記以顯示該地區的溫度趨勢
+          </p>
+        </div>
+      </div>
+
+      <!-- Temperature Cards -->
+      <div
+        id="temperatureCards"
+        class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-6"
+      >
+        <!-- Cards will be generated here -->
+      </div>
+
+      <!-- Data Table -->
+      <div
+        id="dataTableContainer"
+        class="bg-white rounded-lg shadow-md p-6 mt-6 hidden"
+      >
+        <h2 class="text-xl font-bold text-gray-800 mb-4">📋 詳細資料</h2>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200">
+            <thead class="bg-gray-50">
+              <tr>
+                <th
+                  class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+                >
+                  日期
+                </th>
+                <th
+                  class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+                >
+                  最高溫 (°C)
+                </th>
+                <th
+                  class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+                >
+                  最低溫 (°C)
+                </th>
+              </tr>
+            </thead>
+            <tbody id="dataTableBody" class="bg-white divide-y divide-gray-200">
+              <!-- Rows will be generated here -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-gray-800 text-white mt-12 py-8">
+      <div class="container mx-auto px-4 text-center">
+        <p class="font-semibold">中華民國交通部中央氣象署</p>
+        <p class="text-sm text-gray-400 mt-2">
+          資料來源：中央氣象署開放資料平台
+        </p>
+        <p class="text-sm text-gray-400">
+          地址：100006 臺北市中正區公園路64號 | 總機：(02)2349-1000
+        </p>
+        <p class="text-xs text-gray-500 mt-4" id="updateTime">最後更新時間：</p>
+      </div>
+    </footer>
+
+    <script>
+      // Configuration - Load data from localStorage or fetch from database
+      let temperatureData = [];
+
+      // Region coordinates
+      const regionCoords = {
+        北部地區: [25.033, 121.5654],
+        中部地區: [24.1477, 120.6736],
+        南部地區: [22.9998, 120.2269],
+        東北部地區: [24.7021, 121.7378],
+        東部地區: [23.9871, 121.6015],
+        東南部地區: [22.7583, 121.1444],
+      };
+
+      // Global variables
+      let map;
+      let markers = {};
+      let currentChart = null;
+
+      // Initialize map
+      function initMap() {
+        map = L.map("map").setView([23.5, 121], 7);
+
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "© OpenStreetMap contributors",
+        }).addTo(map);
+      }
+
+      // Load data from SQLite via JSON file
+      async function loadDataFromJSON() {
+        try {
+          const response = await fetch("F-A0010-001.json");
+          if (!response.ok) {
+            throw new Error("無法載入 JSON 檔案");
+          }
+          const data = await response.json();
+
+          const locations =
+            data.cwaopendata.resources.resource.data.agrWeatherForecasts
+              .weatherForecasts.location;
+          const startDate =
+            data.cwaopendata.resources.resource.metadata.temporal.validTime.startTime.split(
+              "T"
+            )[0];
+
+          const tempData = [];
+
+          locations.forEach((loc) => {
+            const locationName = loc.locationName;
+            const maxTemps = loc.weatherElements.MaxT.daily;
+            const minTemps = loc.weatherElements.MinT.daily;
+
+            maxTemps.forEach((maxT, index) => {
+              if (minTemps[index]) {
+                const date = new Date(startDate);
+                date.setDate(date.getDate() + index);
+
+                tempData.push({
+                  location: locationName,
+                  date: date.toISOString().split("T")[0],
+                  max_temperature: parseFloat(maxT.temperature),
+                  min_temperature: parseFloat(minTemps[index].temperature),
+                });
+              }
+            });
+          });
+
+          return tempData;
+        } catch (error) {
+          console.error("Error loading data:", error);
+          // Fallback to mock data if file not found
+          return getMockData();
+        }
+      }
+
+      // Mock data as fallback
+      function getMockData() {
+        return [
+          {
+            location: "北部地區",
+            date: "2025-12-04",
+            max_temperature: 21,
+            min_temperature: 15,
+          },
+          {
+            location: "北部地區",
+            date: "2025-12-05",
+            max_temperature: 23,
+            min_temperature: 15,
+          },
+          {
+            location: "北部地區",
+            date: "2025-12-06",
+            max_temperature: 24,
+            min_temperature: 15,
+          },
+          {
+            location: "中部地區",
+            date: "2025-12-04",
+            max_temperature: 25,
+            min_temperature: 15,
+          },
+          {
+            location: "中部地區",
+            date: "2025-12-05",
+            max_temperature: 26,
+            min_temperature: 16,
+          },
+          {
+            location: "南部地區",
+            date: "2025-12-04",
+            max_temperature: 25,
+            min_temperature: 16,
+          },
+          {
+            location: "南部地區",
+            date: "2025-12-05",
+            max_temperature: 26,
+            min_temperature: 18,
+          },
+          {
+            location: "東北部地區",
+            date: "2025-12-04",
+            max_temperature: 19,
+            min_temperature: 16,
+          },
+          {
+            location: "東北部地區",
+            date: "2025-12-05",
+            max_temperature: 20,
+            min_temperature: 17,
+          },
+          {
+            location: "東部地區",
+            date: "2025-12-04",
+            max_temperature: 20,
+            min_temperature: 17,
+          },
+          {
+            location: "東部地區",
+            date: "2025-12-05",
+            max_temperature: 21,
+            min_temperature: 19,
+          },
+          {
+            location: "東南部地區",
+            date: "2025-12-04",
+            max_temperature: 22,
+            min_temperature: 18,
+          },
+          {
+            location: "東南部地區",
+            date: "2025-12-05",
+            max_temperature: 23,
+            min_temperature: 19,
+          },
+        ];
+      }
+
+      // Add markers to map
+      function addMarkers(data, selectedDate) {
+        // Clear existing markers
+        Object.values(markers).forEach((marker) => marker.remove());
+        markers = {};
+
+        // Group data by location
+        const locationData = {};
+        data.forEach((item) => {
+          if (item.date === selectedDate) {
+            locationData[item.location] = item;
+          }
+        });
+
+        // Add markers
+        Object.entries(locationData).forEach(([location, data]) => {
+          const coords = regionCoords[location];
+          if (!coords) return;
+
+          const avgTemp = (data.max_temperature + data.min_temperature) / 2;
+          let markerClass = "marker-cool";
+          if (avgTemp >= 28) markerClass = "marker-hot";
+          else if (avgTemp >= 24) markerClass = "marker-warm";
+
+          const icon = L.divIcon({
+            className: "custom-marker",
+            html: `
+                        <div class="temp-marker ${markerClass}">
+                            <div class="temp-high">${data.max_temperature}°</div>
+                            <div class="temp-low">${data.min_temperature}°</div>
+                        </div>
+                    `,
+            iconSize: [60, 60],
+            iconAnchor: [30, 30],
+          });
+
+          const marker = L.marker(coords, { icon }).addTo(map).bindPopup(`
+                        <div class="p-2">
+                            <h3 class="font-bold text-blue-600">${location}</h3>
+                            <p class="text-sm mt-1">最高溫: <span class="font-semibold text-red-500">${data.max_temperature}°C</span></p>
+                            <p class="text-sm">最低溫: <span class="font-semibold text-blue-500">${data.min_temperature}°C</span></p>
+                        </div>
+                    `);
+
+          marker.on("click", () => {
+            showRegionChart(location);
+            document.getElementById("regionSelect").value = location;
+          });
+
+          markers[location] = marker;
+        });
+      }
+
+      // Show temperature chart for region
+      function showRegionChart(location) {
+        const regionData = temperatureData.filter(
+          (item) => item.location === location
+        );
+
+        if (currentChart) {
+          currentChart.destroy();
+        }
+
+        const ctx = document.getElementById("tempChart").getContext("2d");
+        currentChart = new Chart(ctx, {
+          type: "line",
+          data: {
+            labels: regionData.map((item) => item.date),
+            datasets: [
+              {
+                label: "最高溫",
+                data: regionData.map((item) => item.max_temperature),
+                borderColor: "#FF6B6B",
+                backgroundColor: "rgba(255, 107, 107, 0.1)",
+                tension: 0.4,
+                fill: true,
+              },
+              {
+                label: "最低溫",
+                data: regionData.map((item) => item.min_temperature),
+                borderColor: "#4ECDC4",
+                backgroundColor: "rgba(78, 205, 196, 0.1)",
+                tension: 0.4,
+                fill: true,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            plugins: {
+              legend: {
+                position: "top",
+              },
+              title: {
+                display: true,
+                text: `${location} 一週溫度預報`,
+              },
+            },
+            scales: {
+              y: {
+                beginAtZero: false,
+                title: {
+                  display: true,
+                  text: "溫度 (°C)",
+                },
+              },
+            },
+          },
+        });
+
+        document.getElementById(
+          "chartInfo"
+        ).textContent = `顯示 ${location} 的溫度趨勢`;
+        showDataTable(location);
+      }
+
+      // Show data table
+      function showDataTable(location) {
+        const regionData = temperatureData.filter(
+          (item) => item.location === location
+        );
+        const tbody = document.getElementById("dataTableBody");
+        tbody.innerHTML = "";
+
+        regionData.forEach((item) => {
+          const row = `
+                    <tr>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.date}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-semibold text-red-500">${item.max_temperature}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-semibold text-blue-500">${item.min_temperature}</td>
+                    </tr>
+                `;
+          tbody.innerHTML += row;
+        });
+
+        document
+          .getElementById("dataTableContainer")
+          .classList.remove("hidden");
+      }
+
+      // Generate temperature cards
+      function generateCards(data, selectedDate) {
+        const container = document.getElementById("temperatureCards");
+        container.innerHTML = "";
+
+        const locations = [...new Set(data.map((item) => item.location))];
+
+        locations.forEach((location) => {
+          const locationData = data.find(
+            (item) => item.location === location && item.date === selectedDate
+          );
+          if (!locationData) return;
+
+          const card = `
+                    <div class="bg-white rounded-lg shadow-md p-6 hover:shadow-xl transition-shadow duration-200 cursor-pointer" onclick="showRegionChart('${location}')">
+                        <h3 class="text-lg font-bold text-blue-600 mb-4">${location}</h3>
+                        <div class="flex justify-around items-center">
+                            <div class="text-center">
+                                <p class="text-sm text-gray-600 mb-2">最高溫</p>
+                                <p class="text-3xl font-bold text-red-500">${locationData.max_temperature}<span class="text-lg">°C</span></p>
+                            </div>
+                            <div class="text-center">
+                                <p class="text-sm text-gray-600 mb-2">最低溫</p>
+                                <p class="text-3xl font-bold text-blue-500">${locationData.min_temperature}<span class="text-lg">°C</span></p>
+                            </div>
+                        </div>
+                    </div>
+                `;
+          container.innerHTML += card;
+        });
+      }
+
+      // Initialize
+      async function init() {
+        console.log("Initializing map application...");
+        initMap();
+
+        // Load data
+        temperatureData = await loadDataFromJSON();
+        console.log(
+          "Loaded temperature data:",
+          temperatureData.length,
+          "records"
+        );
+
+        if (temperatureData.length === 0) {
+          document.getElementById("temperatureCards").innerHTML =
+            '<div class="col-span-full text-center text-red-500">無法載入資料，請確認 F-A0010-001.json 檔案存在</div>';
+          return;
+        }
+
+        // Populate date selector
+        const dates = [
+          ...new Set(temperatureData.map((item) => item.date)),
+        ].sort();
+        const dateSelect = document.getElementById("dateSelect");
+        dateSelect.innerHTML = dates
+          .map((date) => `<option value="${date}">${date}</option>`)
+          .join("");
+
+        // Populate region selector
+        const regions = [
+          ...new Set(temperatureData.map((item) => item.location)),
+        ];
+        const regionSelect = document.getElementById("regionSelect");
+        regionSelect.innerHTML =
+          '<option value="">所有地區</option>' +
+          regions
+            .map((region) => `<option value="${region}">${region}</option>`)
+            .join("");
+
+        // Set initial date
+        const selectedDate = dates[0];
+        dateSelect.value = selectedDate;
+
+        // Add markers and cards
+        addMarkers(temperatureData, selectedDate);
+        generateCards(temperatureData, selectedDate);
+
+        // Event listeners
+        dateSelect.addEventListener("change", (e) => {
+          console.log("Date changed to:", e.target.value);
+          addMarkers(temperatureData, e.target.value);
+          generateCards(temperatureData, e.target.value);
+        });
+
+        regionSelect.addEventListener("change", (e) => {
+          if (e.target.value) {
+            console.log("Region selected:", e.target.value);
+            showRegionChart(e.target.value);
+            if (markers[e.target.value]) {
+              markers[e.target.value].openPopup();
+              map.setView(regionCoords[e.target.value], 9);
+            }
+          } else {
+            // Clear chart and table when "所有地區" is selected
+            if (currentChart) {
+              currentChart.destroy();
+              currentChart = null;
+            }
+            document.getElementById("chartInfo").textContent =
+              "點擊地圖標記以顯示該地區的溫度趨勢";
+            document
+              .getElementById("dataTableContainer")
+              .classList.add("hidden");
+          }
+        });
+
+        document.getElementById("refreshBtn").addEventListener("click", () => {
+          console.log("Refreshing page...");
+          location.reload();
+        });
+
+        // Update time
+        document.getElementById(
+          "updateTime"
+        ).textContent = `最後更新時間：${new Date().toLocaleString(
+          "zh-TW"
+        )} (臺灣標準時間 TST GMT+08:00)`;
+
+        console.log("Initialization complete!");
+      }
+
+      // Start when DOM is ready
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+      } else {
+        init();
+      }
+    </script>
+  </body>
+</html>
